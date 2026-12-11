@@ -18,14 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newCmd represents the new command
-var newCmd = &cobra.Command{
-	Use:   "new COMMAND",
-	Short: "Create a new snippet",
-	Long:  `Create a new snippet (default: $HOME/.config/pet/snippet.toml)`,
-	RunE:  new,
-}
-
 func CanceledError() error {
 	return errors.New("canceled")
 }
@@ -196,12 +188,37 @@ func countSnippetLines() int {
 
 // new creates a new snippet and saves it to the main snippet file
 // then syncs the snippet file if configured to do so.
-func new(cmd *cobra.Command, args []string) (err error) {
-	return _new(os.Stdin, os.Stdout, args)
+func new(cmd *cobra.Command, args []string) error {
+	flags := cmd.Flags()
+	if !flags.Changed("command") && !flags.Changed("description") && !flags.Changed("tags") {
+		return _new(os.Stdin, os.Stdout, args)
+	}
+	if flags.Changed("tag") || flags.Changed("editor") || flags.Changed("multiline") {
+		return errors.New("--tag, --editor and --multiline are only available in interactive mode")
+	}
+
+	command, _ := flags.GetString("command")
+	switch {
+	case flags.Changed("command") && len(args) > 0:
+		return errors.New("provide the command as an argument or with --command, not both")
+	case len(args) > 0:
+		command = strings.Join(args, " ")
+	}
+	description, _ := flags.GetString("description")
+	description = strings.TrimSpace(description)
+	if strings.TrimSpace(command) == "" || description == "" {
+		return errors.New("non-interactive creation requires a command and --description")
+	}
+	tags, _ := flags.GetStringSlice("tags")
+
+	var snippets snippet.Snippets
+	if err := snippets.Load(false); err != nil {
+		return err
+	}
+	return saveNewSnippet(snippets, command, description, tags)
 }
 
 func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
-	var filename string = ""
 	var command string
 	var description string
 	var tags []string
@@ -257,15 +274,17 @@ func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
 		}
 	}
 
+	return saveNewSnippet(snippets, command, description, tags)
+}
+
+func saveNewSnippet(snippets snippet.Snippets, command, description string, tags []string) error {
 	for _, s := range snippets.Snippets {
 		if s.Description == description {
 			return fmt.Errorf("snippet [%s] already exists", description)
 		}
 	}
 
-	if config.Conf.General.SnippetFile != "" {
-		filename = config.Conf.General.SnippetFile
-	}
+	filename := config.Conf.General.SnippetFile
 
 	newSnippet := snippet.SnippetInfo{
 		Filename:    filename,
@@ -275,7 +294,7 @@ func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
 	}
 
 	snippets.Snippets = append(snippets.Snippets, newSnippet)
-	if err = snippets.Save(); err != nil {
+	if err := snippets.Save(); err != nil {
 		return err
 	}
 
@@ -291,11 +310,24 @@ func _new(in io.ReadCloser, out io.Writer, args []string) (err error) {
 }
 
 func init() {
-	RootCmd.AddCommand(newCmd)
+	RootCmd.AddCommand(newSnippetCommand())
+}
+
+func newSnippetCommand() *cobra.Command {
+	newCmd := &cobra.Command{
+		Use:   "new [COMMAND]",
+		Short: "Create a new snippet",
+		Long:  `Create a new snippet (default: $HOME/.config/pet/snippet.toml)`,
+		RunE:  new,
+	}
+	newCmd.Flags().String("command", "", "Command to store without prompting")
+	newCmd.Flags().String("description", "", "Description to store without prompting")
+	newCmd.Flags().StringSlice("tags", nil, "Comma-separated tags to store without prompting")
 	newCmd.Flags().BoolVarP(&config.Flag.Tag, "tag", "t", false,
 		`Display tag prompt (delimiter: space)`)
 	newCmd.Flags().BoolVarP(&config.Flag.UseMultiLine, "multiline", "m", false,
 		`Can enter multiline snippet (Double \n to quit)`)
 	newCmd.Flags().BoolVarP(&config.Flag.UseEditor, "editor", "e", false,
 		`Use editor to create snippet`)
+	return newCmd
 }

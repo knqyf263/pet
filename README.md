@@ -90,6 +90,17 @@ You can use also use variables in snippets, these are called parameters. More in
 You can also *tag* snippets to search for them faster. More information on that in the tag section.
 
 
+To add a snippet from a script without opening a prompt, supply both a command
+and a description. The command is stored, not run:
+
+```sh
+pet new --command "ls -la" --description "List directory contents" --tags files,listing
+```
+
+Use `--tags` for values; the existing `--tag` flag still opens the interactive
+tag prompt. The command can also be provided as a positional argument instead of
+`--command`.
+
 # Parameters
 There are `<n_ways>` ways of entering parameters.
 
