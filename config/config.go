@@ -101,6 +101,8 @@ func (cfg *Config) Load(filePath path.AbsolutePath) error {
 			return err
 		}
 
+		cfg.General.SnippetFile = os.ExpandEnv(cfg.General.SnippetFile)
+
 		var snippetdirs []string
 		snippetdirs = append(snippetdirs, cfg.General.SnippetDirs...)
 		cfg.General.SnippetDirs = snippetdirs
