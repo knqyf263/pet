@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -218,6 +219,57 @@ func TestNew_SnippetCreationWithSnippetDirectory(t *testing.T) {
 	}
 	if !compareSnippets(dirSnippets2, unchangedDirSnippets2) {
 		t.Errorf("Snippets in directory 2 have changed")
+	}
+}
+
+func TestNewNonInteractive(t *testing.T) {
+	previous, previousFlags := config.Conf, config.Flag
+	t.Cleanup(func() { config.Conf, config.Flag = previous, previousFlags })
+	file := filepath.Join(t.TempDir(), "snippet.toml")
+	config.Conf.General.SnippetFile = file
+	config.Conf.General.SnippetDirs = nil
+	config.Conf.Gist.AutoSync = false
+	saveSnippetsToFile(t, file, snippet.Snippets{})
+
+	run := func(args ...string) error {
+		cmd := newSnippetCommand()
+		if err := cmd.ParseFlags(args); err != nil {
+			return err
+		}
+		return cmd.RunE(cmd, cmd.Flags().Args())
+	}
+
+	if err := run("--command", "echo one\necho two", "--description", "  First  ", "--tags", "one,two"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("--description", "Second", "echo", "three"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--command", "echo missing"}, "requires a command and --description"},
+		{[]string{"--command", "echo one", "--description", "First"}, "already exists"},
+		{[]string{"--command", "echo one", "--description", "Third", "echo positional"}, "not both"},
+		{[]string{"--command", "echo one", "--description", "Third", "--tag"}, "interactive mode"},
+	} {
+		if err := run(tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: got %v, want error containing %q", tc.args, err, tc.want)
+		}
+	}
+
+	var saved snippet.Snippets
+	loadSnippetsFromFile(t, file, &saved)
+	if len(saved.Snippets) != 2 {
+		t.Fatalf("got %d snippets, want 2", len(saved.Snippets))
+	}
+	first, second := saved.Snippets[0], saved.Snippets[1]
+	if first.Description != "First" || first.Command != "echo one\necho two" || !slices.Equal(first.Tag, []string{"one", "two"}) {
+		t.Errorf("Unexpected first snippet: %+v", first)
+	}
+	if second.Description != "Second" || second.Command != "echo three" || len(second.Tag) != 0 {
+		t.Errorf("Unexpected second snippet: %+v", second)
 	}
 }
 
